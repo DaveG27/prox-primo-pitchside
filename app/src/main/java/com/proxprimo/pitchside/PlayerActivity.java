@@ -15,6 +15,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
@@ -43,6 +44,8 @@ import com.google.android.gms.common.GoogleApiAvailability;
 public class PlayerActivity extends AppCompatActivity {
 
     private ExoPlayer player;
+    private int retries = 0; // re-joins since it last played
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private PlayerView view;
     private TextView castNote;
     private String[] urls;
@@ -97,6 +100,13 @@ public class PlayerActivity extends AppCompatActivity {
                 .setReadTimeoutMs(20000);
         player = new ExoPlayer.Builder(this)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(http))
+                // Tell Android this is TV audio (steadier Bluetooth, pauses for calls)
+                .setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build(), true)
+                // Keep Wi-Fi at full power while streaming
+                .setWakeMode(C.WAKE_MODE_NETWORK)
                 .build();
         view.setPlayer(player);
         // Controls: hidden while a stream plays, shown on a tap or remote press, and hide again after a few seconds.
@@ -106,11 +116,25 @@ public class PlayerActivity extends AppCompatActivity {
         player.addListener(new Player.Listener() {
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
+                if (isPlaying) retries = 0; // flowing again
                 if (isPlaying && view != null) view.hideController();
             }
 
             @Override
             public void onPlayerError(PlaybackException error) {
+                // A live stream drops now and then: re-join the same channel at the live point a few times first
+                if (retries < 4) {
+                    retries++;
+                    handler.postDelayed(() -> {
+                        if (isFinishing() || player == null) return;
+                        player.setMediaItem(MediaItem.fromUri(urls[index]));
+                        player.prepare();
+                        player.seekToDefaultPosition();
+                        player.play();
+                    }, 1500L * retries);
+                    return;
+                }
+                retries = 0;
                 if (index + 1 < urls.length) {
                     index++;
                     start();

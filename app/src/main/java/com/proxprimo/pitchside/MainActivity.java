@@ -133,6 +133,26 @@ public class MainActivity extends Activity {
         return out.toString(StandardCharsets.UTF_8.name());
     }
 
+    /** Opens a GET, following redirects by hand - including https -> http, which Android won't do itself. */
+    private static HttpURLConnection open(String url, String userAgent) throws Exception {
+        for (int hop = 0; ; hop++) {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(30000);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("User-Agent", userAgent);
+            c.setRequestProperty("Accept", "*/*");
+            int code = c.getResponseCode();
+            String loc = c.getHeaderField("Location");
+            if (code >= 300 && code < 400 && loc != null && hop < 5) {
+                url = new URL(new URL(url), loc).toString();
+                c.disconnect();
+                continue;
+            }
+            return c;
+        }
+    }
+
     /**
      * Reads a JSON reply piece by piece and keeps only the named fields, so huge
      * channel lists and guides never reach the page in full (TV boxes run out of memory).
@@ -209,12 +229,7 @@ public class MainActivity extends Activity {
                 String body;
                 HttpURLConnection c = null;
                 try {
-                    c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(10000);
-                    c.setReadTimeout(30000);
-                    c.setInstanceFollowRedirects(true);
-                    c.setRequestProperty("User-Agent", userAgent);
-                    c.setRequestProperty("Accept", "*/*");
+                    c = open(url, userAgent);
                     code = c.getResponseCode();
                     if (code >= 400) {
                         InputStream es = c.getErrorStream();
@@ -239,12 +254,7 @@ public class MainActivity extends Activity {
                 String body;
                 HttpURLConnection c = null;
                 try {
-                    c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(10000);
-                    c.setReadTimeout(30000);
-                    c.setInstanceFollowRedirects(true);
-                    c.setRequestProperty("User-Agent", userAgent);
-                    c.setRequestProperty("Accept", "*/*");
+                    c = open(url, userAgent);
                     code = c.getResponseCode();
                     InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
                     body = in == null ? "" : readAll(in);
